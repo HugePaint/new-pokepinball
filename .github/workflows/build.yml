@@ -60,10 +60,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/prepare-build
+      - name: Use the runner's JDK 17 for Gradle and apksigner
+        run: echo "JAVA_HOME_ANDROID=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
       - name: Build a test APK for arm64-v8a and x86_64
         working-directory: build/upstream
         run: |
-          export JAVA_HOME_ANDROID="$JAVA_HOME_17_X64"
           android_port/scripts/setup_sdk.sh
           ROM_DATA=import VARIANT=release android_port/scripts/build.sh
       - name: Verify the debug signature, native libraries and package contents
