@@ -1,0 +1,44 @@
+name: Prepare import build
+description: Prepare the patched tree and host models on Ubuntu. Keep ROM data local to this job.
+runs:
+  using: composite
+  steps:
+    - name: What the build needs
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends build-essential pkg-config jq xdelta3 rsync \
+            libsdl2-dev zlib1g-dev libcurl4-openssl-dev libpng-dev libdraco-dev libvorbis-dev ffmpeg \
+            python3-pil python3-numpy python3-pyelftools gcc-arm-none-eabi binutils-arm-none-eabi \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross unifdef \
+            libegl1 libgl1 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
+
+    - uses: actions/cache@v5
+      id: blender
+      with:
+        path: ~/blender
+        key: blender-5.0.1-linux-x64
+    - name: Blender
+      if: steps.blender.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        BLENDER=blender-5.0.1-linux-x64
+        curl --retry 3 -fsSLO "https://download.blender.org/release/Blender5.0/$BLENDER.tar.xz"
+        curl --retry 3 -fsSL https://download.blender.org/release/Blender5.0/blender-5.0.1.sha256 | grep " $BLENDER.tar.xz" | sha256sum -c
+        mkdir -p ~/blender && tar xJf "$BLENDER.tar.xz" -C ~/blender --strip-components=1
+
+    - name: The decompilation and the GBA build
+      shell: bash
+      run: |
+        python3 switch_port/scripts/upstream_bootstrap.py
+        git clone -q --depth 1 https://github.com/pret/agbcc /tmp/agbcc
+        (cd /tmp/agbcc && ./build.sh && ./install.sh "$GITHUB_WORKSPACE/build/upstream") > /tmp/agbcc.log 2>&1 || { tail -50 /tmp/agbcc.log; exit 1; }
+        make -C build/upstream -j"$(nproc)" compare > /tmp/gba.log 2>&1 || { tail -50 /tmp/gba.log; exit 1; }
+        tail -1 /tmp/gba.log
+
+    - name: The Linux build, which makes the tables' models
+      shell: bash
+      run: |
+        export PATH="$HOME/blender:$PATH"
+        make -C build/upstream/switch_port PLATFORM=host ROM_DATA=import -j"$(nproc)" > /tmp/host.log 2>&1 \
+            || { grep -nE 'rror:|\*\*\*' /tmp/host.log | head -30; tail -30 /tmp/host.log; exit 1; }

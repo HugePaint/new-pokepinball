@@ -1,0 +1,87 @@
+name: Windows, Android and iOS
+
+on:
+  push:
+    branches: [ci/build]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install MinGW and the SDL2 version pinned in the Dockerfile
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 libz-mingw-w64-dev
+          version=$(sed -n 's/^ARG SDL2_VERSION=//p' switch_port/docker/Dockerfile)
+          checksum=$(sed -n 's/^ARG SDL2_SHA256=//p' switch_port/docker/Dockerfile)
+          curl --retry 3 -fsSL "https://github.com/libsdl-org/SDL/releases/download/release-$version/SDL2-devel-$version-mingw.tar.gz" -o /tmp/sdl.tar.gz
+          echo "$checksum  /tmp/sdl.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/sdl2"
+          tar xzf /tmp/sdl.tar.gz -C "$RUNNER_TEMP/sdl2" --strip-components=2 "SDL2-$version/x86_64-w64-mingw32"
+          tar xzf /tmp/sdl.tar.gz -C "$RUNNER_TEMP/sdl2" --strip-components=1 "SDL2-$version/LICENSE.txt"
+      - uses: ./.github/actions/prepare-build
+      - name: Cross-compile and audit the Windows ZIP
+        working-directory: build/upstream
+        run: |
+          make -C switch_port PLATFORM=win ROM_DATA=import SDL2_MINGW="$RUNNER_TEMP/sdl2" -j"$(nproc)" zip
+          package=switch_port/build/win-import/new-pokepinball-windows.zip
+          unzip -tq "$package"
+          python3 switch_port/scripts/release_audit.py --rom pokepinballrs.gba "$package"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: new-pokepinball-windows
+          path: build/upstream/switch_port/build/win-import/new-pokepinball-windows.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-build
+      - name: Build a test APK for arm64-v8a and x86_64
+        working-directory: build/upstream
+        run: |
+          export JAVA_HOME_ANDROID="$JAVA_HOME_17_X64"
+          android_port/scripts/setup_sdk.sh
+          ROM_DATA=import VARIANT=release android_port/scripts/build.sh
+      - name: Verify the debug signature, native libraries and package contents
+        working-directory: build/upstream
+        run: |
+          source android_port/scripts/env.sh
+          package=android_port/build/new-pokepinball-import-release.apk
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --verbose "$package"
+          unzip -tq "$package" lib/arm64-v8a/libmain.so lib/x86_64/libmain.so
+          python3 switch_port/scripts/release_audit.py --rom pokepinballrs.gba "$package"
+          cp "$package" "$RUNNER_TEMP/new-pokepinball-android-debugkey.apk"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: new-pokepinball-android-debugkey
+          path: ${{ runner.temp }}/new-pokepinball-android-debugkey.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  ios:
+    uses: ./.github/workflows/ios.yml
