@@ -11,10 +11,11 @@ import UIKit
 public func NxFoldWatch_Read(_ pointer: UnsafeMutableRawPointer) {
     let view = Unmanaged<UIView>.fromOpaque(pointer).takeUnretainedValue()
     let scale = view.contentScaleFactor
-    let bounds = view.bounds
     var insets = view.safeAreaInsets
     var fold: CGRect?
 
+    #if !NX_LEGACY_UIKIT
+    let bounds = view.bounds
     if #available(iOS 27.1, *) {
         // Only what is active: the fold divides nothing while open flat.
         fold = view.reservedRegions(kind: .division).first?.frame
@@ -34,6 +35,7 @@ public func NxFoldWatch_Read(_ pointer: UnsafeMutableRawPointer) {
             else { insets.right = max(insets.right, toRight) }
         }
     }
+    #endif
 
     if let f = fold {
         // A fold may be a line: a band of a few points keeps buttons off it.

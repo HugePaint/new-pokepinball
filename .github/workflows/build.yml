@@ -86,3 +86,6 @@ jobs:
 
   ios:
     uses: ./.github/workflows/ios.yml
+    with:
+      # Switch back to false when GitHub can assign xcode-27 runners.
+      use_macos_26: true

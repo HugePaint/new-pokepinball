@@ -10,6 +10,11 @@ name: iOS
 
 on:
   workflow_call:
+    inputs:
+      use_macos_26:
+        description: Build with the older SDK when Xcode 27 runners are unavailable
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -59,8 +64,7 @@ jobs:
 
   ipa:
     needs: project
-    # (Xcode 27.1 or later: ios_port/src/NxFoldWatch.swift asks iOS 27.1's SDK.)
-    runs-on: xcode-27
+    runs-on: ${{ inputs.use_macos_26 && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
