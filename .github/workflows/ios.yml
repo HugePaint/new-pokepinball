@@ -64,7 +64,8 @@ jobs:
 
   ipa:
     needs: project
-    runs-on: ${{ inputs.use_macos_26 && 'macos-26' || 'xcode-27' }}
+    # The device target is arm64 on either host. Avoid the constrained arm64 runner pool.
+    runs-on: ${{ inputs.use_macos_26 && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
